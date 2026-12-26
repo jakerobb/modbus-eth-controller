@@ -94,7 +94,7 @@ func (server *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(programs) == 0 {
-		server.RespondWithError(ctx, w, http.StatusInternalServerError, "Internal error: no programs to run")
+		server.RespondWithError(ctx, w, http.StatusBadRequest, "No programs to run: provide a program in the request body or the program query parameter")
 		return
 	}
 
@@ -107,8 +107,8 @@ func (server *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		Status:  relayStatesByServer,
 	}
 
-	w.WriteHeader(http.StatusOK)
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)
 	err = enc.Encode(runResponse)
 	if err != nil {
@@ -121,23 +121,22 @@ func (server *Server) getNamedPrograms(ctx context.Context, slugs []string) (err
 	programs := make([]*api.Program, 0)
 	for _, slug := range slugs {
 		program, exists := server.Registry.GetProgram(slug)
-		if !exists {
-			_, err := server.Registry.LoadNewProgramFromDisk(ctx, slug, server.ProgramDir)
+		var err error
+		if exists {
+			program, err = server.Registry.ReloadProgramFromDiskIfNewer(ctx, program)
+			if err != nil {
+				err = fmt.Errorf("failed to reload program: %w", err)
+				return err, http.StatusInternalServerError, nil
+			}
+		} else {
+			program, err = server.Registry.LoadNewProgramFromDisk(ctx, slug, server.ProgramDir)
 			if err != nil {
 				err = fmt.Errorf("failed to load program: %w", err)
 				return err, http.StatusNotFound, nil
 			}
-		}
-
-		program, err := server.Registry.ReloadProgramFromDiskIfNewer(ctx, program)
-		if err != nil {
-			err = fmt.Errorf("failed to reload program: %w", err)
-			return err, http.StatusInternalServerError, nil
-		}
-
-		if program == nil {
-			err = fmt.Errorf("internal error: program for '%s' is nil", slug)
-			return err, http.StatusInternalServerError, nil
+			if program == nil {
+				return fmt.Errorf("program '%s' not found", slug), http.StatusNotFound, nil
+			}
 		}
 
 		programs = append(programs, program)
