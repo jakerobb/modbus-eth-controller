@@ -216,7 +216,8 @@ The /run endpoint responds with the program(s) executed, along with some informa
 
 `slug` is the program slug, or `"(ad-hoc)"` for programs sent in the request body.
 
-If there were errors, the `status` field will be `"error"`, and an `error` field will contain details.
+If there were errors, the `status` field will be `"error"`, and an `error` field will contain details. A device that
+doesn't accept a connection, or doesn't answer a command, within 5 seconds counts as an error.
 
 ---
 
