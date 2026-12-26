@@ -26,10 +26,6 @@ Missing:
 - The program fields `loops` (default 1) and `debug`. `loops` is in the example but never described.
 - The web page at `/` (buttons for the stored programs) and the Swagger UI at `/swagger/`.
 
-The chasing example's relay numbers are already covered by
-[Reject out-of-range relay numbers](reject-out-of-range-relay-numbers.md), and the one-off `docker run` command by
-[Fix the CLI's piped input and exit status](fix-the-clis-piped-input-and-exit-status.md).
-
 ## Fix
 
 Correct the four wrong statements, keeping `LISTEN_ADDR` as the variable's name (renaming it would break existing
