@@ -80,7 +80,10 @@ docker-compose up -d
 
 The controller exposes a REST-ish HTTP API for integration:
 
-- `GET /status` - Returns the current status of the relays.
+- `GET /` - A web page with a button for each stored program, and a form for running one you type in.
+- `GET /swagger/` - Interactive API docs (Swagger UI).
+- `GET /status?address=host:port` - Returns the current status of a device's relays. `address` is required, and takes the
+  same form as in a program.
 - `GET /programs` - Lists available programs in the mounted directory.
 - `POST /run` - Accepts a JSON program to execute immediately.
 - `POST /run?program=name` - Executes one or more saved programs by name. (Provide the `program` query parameter multiple times to run multiple programs in sequence.)
@@ -91,6 +94,14 @@ Every call to `/run` includes a `status` field in the response containing this s
 
 The `/run` endpoint accepts a single program in the request body, and any number of named programs in the query parameters.
 The program in the request body is executed first, and the rest in the order they are provided in the query string.
+`GET` works as well as `POST`, for clients that can only fetch a URL.
+
+It also takes two optional query parameters:
+
+- `ignoreBody=true` - Ignore the request body, for webhook senders that always include one of their own.
+- `debug=true` - Log every step of the run, including the Modbus messages sent and received.
+
+The response is a 200 even if a program fails, so check each result's `status` (see [Responses](#responses)).
 
 Programs in the mounted directory are loaded upon startup and cached in memory. Changes to the files will be picked up 
 in a just-in-time fashion; programs are reloaded from disk if the file modification date is newer than what was loaded.
@@ -129,9 +140,14 @@ Programs are JSON files describing relay patterns and sequences. Example:
 promises about yours. I use my Unifi gateway to create a DNS entry for the device, hence `modbus.lan`. You can use an IP
 address or any name you like, so long as it resolves from within the Docker container.
 
-`commandIntervalMillis` sets the delay between command groups.
+`commands` is an array of command groups. Each group is an array of commands, which are sent one after another with no
+pause between them, each as soon as the device has answered the one before.
 
-`commands` is an array of command groups. Each group is an array of commands to execute in parallel.
+`commandIntervalMillis` sets the delay between command groups (default: 0, no delay).
+
+`loops` sets how many times to run the whole program (default: 1). The delay applies between loops too.
+
+`debug` logs every step of the program when it's `true`, like `/run`'s `debug` parameter (default: `false`).
 
 Commands can be:
 - `on` - Turn a relay on
@@ -214,7 +230,7 @@ The /run endpoint responds with the program(s) executed, along with some informa
 }
 ```
 
-`slug` is the program slug, or `"(ad-hoc)"` for programs sent in the request body.
+`slug` is the program slug, or `"[ad-hoc]"` for programs sent in the request body.
 
 If there were errors, the `status` field will be `"error"`, and an `error` field will contain details. A device that
 doesn't accept a connection, or doesn't answer a command, within 5 seconds counts as an error.
@@ -225,7 +241,9 @@ doesn't accept a connection, or doesn't answer a command, within 5 seconds count
 
 - `MODBUS_PROGRAM_DIR` - Directory for JSON programs (default: `/etc/modbus`)
 - `LISTEN_PORT` - Port for HTTP API (default: `8080`)
-- `LISTEN_ADDRESS` - Interface address on which the program will listen (default: `0.0.0.0`, i.e. all interfaces).
+- `LISTEN_ADDR` - Interface address on which the program will listen (default: `0.0.0.0`, i.e. all interfaces).
+- `ALLOW_ORIGIN` - Value of the `Access-Control-Allow-Origin` header, i.e. which site's pages may call the API from a
+  browser (default: `*`, any site).
 
 These variables are only relevant when running with the `--server` option.
 
@@ -236,7 +254,7 @@ These variables are only relevant when running with the `--server` option.
 The docker image is published to Docker Hub at [jakerobb/modbus-eth-controller](https://hub.docker.com/r/jakerobb/modbus-eth-controller).
 
 - `latest` - Latest stable release
-- older releases are tagged with the date they were released, e.g. 20250913
+- every release is also tagged with the UTC time it was published, as `YYYYMMDDHHMMSS`, e.g. `20261220145413`
 
 Published images are multi-architecture (amd64 + arm64).
 
