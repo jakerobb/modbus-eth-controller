@@ -3,13 +3,20 @@ package modbus
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net"
+	"os"
+	"time"
 
 	"github.com/jakerobb/modbus-eth-controller/pkg/util"
 )
 
 var lastTransactionId uint16 = 0
+
+// replyTimeout is how long a device has to answer each request. It's a variable
+// so tests can shorten it.
+var replyTimeout = 5 * time.Second
 
 // Message represents a Modbus TCP message frame.
 // Modbus TCP frame structure:
@@ -84,15 +91,35 @@ func (m *Message) ToBytes() util.HexBytes {
 	return m.Bytes
 }
 
+// sendMessage sends the message and waits up to replyTimeout for the whole
+// response. After a timeout the connection can't be used again: a late response
+// would be taken for the answer to the next request.
 func (m *Message) sendMessage(ctx context.Context, conn net.Conn) (*Response, error) {
+	// The deadline is per request, not per connection, because a program can keep
+	// one connection open for much longer than this.
+	if err := conn.SetDeadline(time.Now().Add(replyTimeout)); err != nil {
+		return nil, fmt.Errorf("failed to set the reply timeout: %w", err)
+	}
+
 	messageBytes := m.ToBytes()
 	util.LogDebug(ctx, "Sending", "header", m.Header.ToBytes(), "payload", m.Data)
 	_, err := conn.Write(messageBytes)
 	if err != nil {
-		return nil, err
+		return nil, describeTimeout(err)
 	}
 
-	return ReadResponse(ctx, conn)
+	response, err := ReadResponse(ctx, conn)
+	if err != nil {
+		return nil, describeTimeout(err)
+	}
+	return response, nil
+}
+
+func describeTimeout(err error) error {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return fmt.Errorf("the device didn't reply within %s: %w", replyTimeout, err)
+	}
+	return err
 }
 
 func Send(ctx context.Context, conn net.Conn, messageData MessageData) (*Message, interface{}, error) {
