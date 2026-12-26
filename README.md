@@ -36,8 +36,19 @@ Not supported:
 ### One-off execution (reads program from stdin or file)
 
 ```bash
-docker run --rm -v $(pwd)/programs:/etc/modbus jakerobb/modbus-eth-controller:latest < my-program.json
+docker run --rm -i --entrypoint /modbus-eth-controller jakerobb/modbus-eth-controller:latest < my-program.json
 ```
+
+`-i` passes stdin to the container, and `--entrypoint` is needed because the image starts the server by default. To run
+one or more program files instead, mount them and name them:
+
+```bash
+docker run --rm -v $(pwd)/programs:/programs --entrypoint /modbus-eth-controller \
+  jakerobb/modbus-eth-controller:latest /programs/first.json /programs/second.json
+```
+
+If any program can't be read or parsed, none of them run. Otherwise they all run in order, even if one fails. The exit
+status is 0 only if every program succeeded.
 
 ### Using Docker Compose
 

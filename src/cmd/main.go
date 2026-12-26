@@ -12,6 +12,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -20,7 +21,6 @@ import (
 
 	"github.com/jakerobb/modbus-eth-controller/pkg/api"
 	"github.com/jakerobb/modbus-eth-controller/pkg/server"
-	"github.com/jakerobb/modbus-eth-controller/pkg/util"
 )
 
 func main() {
@@ -42,72 +42,89 @@ func main() {
 	}
 
 	slog.SetDefault(logger.With("component", "cli"))
-	programs := readInputPrograms()
-
-	if len(programs) == 0 {
-		printUsage()
-		os.Exit(1)
-	}
-
-	ctx := context.Background()
-
-	var err error
-	for _, program := range programs {
-		programCtx := ctx
-		if program.Debug {
-			programCtx = context.WithValue(ctx, "debug", program.Debug)
-		}
-		err = program.Run(programCtx)
-		if err != nil {
-			slog.Error("Execution of program failed", "path", program.Path, "error", err)
-		}
-	}
-	if err != nil {
-		os.Exit(1)
-	}
+	os.Exit(runCLI(os.Args[1:], os.Stdin))
 }
 
-func readInputPrograms() []*api.Program {
-	var programBytes util.HexBytes
-	info, err := os.Stdin.Stat()
+// runCLI runs the programs from stdin and the named files, in that order, and
+// returns the process's exit status. Nothing runs unless every program can be
+// read and parsed. After that, one program failing doesn't stop the rest, but
+// does make the exit status 1.
+func runCLI(filenames []string, stdin *os.File) int {
+	programs, err := readInputPrograms(filenames, stdin)
 	if err != nil {
-		slog.Error("Failed to stat stdin", "error", err)
-		os.Exit(1)
+		slog.Error("Failed to load programs. Nothing was run.", "error", err)
+		return 1
+	}
+	if len(programs) == 0 {
+		printUsage()
+		return 1
 	}
 
+	exitStatus := 0
+	for _, program := range programs {
+		ctx := context.Background()
+		if program.Debug {
+			ctx = context.WithValue(ctx, "debug", program.Debug)
+		}
+		if err := program.Run(ctx); err != nil {
+			slog.Error("Execution of program failed", "path", program.Path, "error", err)
+			exitStatus = 1
+		}
+	}
+	return exitStatus
+}
+
+func readInputPrograms(filenames []string, stdin *os.File) ([]*api.Program, error) {
 	programs := make([]*api.Program, 0)
 
-	// Only read stdin if it's being piped or redirected and there is at least one byte available
-	if (info.Mode()&os.ModeCharDevice) == 0 && info.Size() > 0 {
-		programBytes, err := io.ReadAll(os.Stdin)
-		if err == nil {
+	readStdin, err := shouldReadStdin(filenames, stdin)
+	if err != nil {
+		return nil, err
+	}
+	if readStdin {
+		programBytes, err := io.ReadAll(stdin)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read program from stdin: %w", err)
+		}
+		if len(bytes.TrimSpace(programBytes)) > 0 {
 			program, err := api.ParseProgram(programBytes)
 			if err != nil {
-				slog.Error("Failed to parse program from stdin", "error", err)
-				os.Exit(1)
+				return nil, fmt.Errorf("failed to parse program from stdin: %w", err)
 			}
 			program.Path = "[stdin]"
 			programs = append(programs, program)
-		} else if err.Error() != "EOF" {
-			slog.Error("Failed to read program from stdin", "error", err)
 		}
 	}
 
-	for i, filename := range os.Args[1:] {
-		programBytes, err = os.ReadFile(filename)
+	for _, filename := range filenames {
+		programBytes, err := os.ReadFile(filename)
 		if err != nil {
-			slog.Error("Failed to read program file", "argIndex", i, "file", filename, "error", err)
-		} else {
-			program, err := api.ParseProgram(programBytes)
-			if err != nil {
-				slog.Error("Failed to parse program from file", "argIndex", i, "file", filename, "error", err)
-				os.Exit(1)
-			}
-			program.Path = filename
-			programs = append(programs, program)
+			return nil, fmt.Errorf("failed to read program file: %w", err)
 		}
+		program, err := api.ParseProgram(programBytes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse program from file %s: %w", filename, err)
+		}
+		program.Path = filename
+		programs = append(programs, program)
 	}
-	return programs
+	return programs, nil
+}
+
+// shouldReadStdin reports whether to look for a program on stdin. A redirected
+// file always counts. A pipe counts only if no files are named: a process
+// started by a script or a service often inherits a pipe that nobody writes to
+// or closes, and reading it would hang. A pipe's size is no help, because on
+// Linux it's always 0. A terminal (or /dev/null) never counts.
+func shouldReadStdin(filenames []string, stdin *os.File) (bool, error) {
+	info, err := stdin.Stat()
+	if err != nil {
+		return false, fmt.Errorf("failed to stat stdin: %w", err)
+	}
+	if info.Mode()&os.ModeCharDevice != 0 {
+		return false, nil
+	}
+	return info.Mode().IsRegular() || len(filenames) == 0, nil
 }
 
 func printUsage() {
@@ -117,7 +134,10 @@ func printUsage() {
 	fmt.Println("  modbus-eth-controller --help")
 	fmt.Println("      Show this help message.")
 	fmt.Println("  modbus-eth-controller < input.json")
-	fmt.Println("      Provide JSON input via stdin.")
+	fmt.Println("      Provide JSON input via stdin. A pipe works too, if no files are named.")
 	fmt.Println("  modbus-eth-controller file1.json [file2.json ...]")
 	fmt.Println("      Provide JSON input via one or more file paths.")
+	fmt.Println()
+	fmt.Println("If any program can't be read or parsed, none of them run. The exit status is 0 only")
+	fmt.Println("if every program succeeded.")
 }
