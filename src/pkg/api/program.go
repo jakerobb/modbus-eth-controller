@@ -71,6 +71,15 @@ func ParseProgram(programBytes util.HexBytes) (*Program, error) {
 	if program.Address == "" {
 		return nil, fmt.Errorf("missing required field: address")
 	}
+	// Check every command up front, so a bad one can't stop a program half-way
+	// through, after the commands before it have switched relays.
+	for i, group := range program.Commands {
+		for j, command := range group {
+			if err := command.Validate(); err != nil {
+				return nil, fmt.Errorf("invalid command group %d, command %d: %w", i+1, j+1, err)
+			}
+		}
+	}
 	return &program, nil
 }
 

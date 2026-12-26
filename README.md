@@ -127,7 +127,11 @@ Commands can be:
 - `off` - Turn a relay off
 - `toggle` - Toggle a relay's state (note: this is not standard Modbus protocol, but my Waveshare device supports it)
 
-Relay numbers are one-indexed (e.g. 1-8).
+Relay numbers are one-indexed (e.g. 1-8), from 1 to 65536.
+
+Every command is checked before anything is sent to the device. A program with an unknown command or an out-of-range
+relay number is rejected as a whole: `/run` answers with a 400, the CLI exits with an error, and a stored program isn't
+loaded (the reason is in the log).
 
 This program turns one relay on, waits 200ms, then turns it off. It's the main reason I built this; I plan to use it to
 ring a mechanical doorbell from a Unifi G6 Entry, which does not have a standard doorbell output like the older G4 
@@ -143,14 +147,14 @@ the speed and total duration.
   "commandIntervalMillis": 80,
   "loops": 20,
   "commands": [
-    [ { "command": "on", "relay": 0 }, { "command": "off", "relay": 6 } ],
     [ { "command": "on", "relay": 1 }, { "command": "off", "relay": 7 } ],
-    [ { "command": "on", "relay": 2 }, { "command": "off", "relay": 0 } ],
+    [ { "command": "on", "relay": 2 }, { "command": "off", "relay": 8 } ],
     [ { "command": "on", "relay": 3 }, { "command": "off", "relay": 1 } ],
     [ { "command": "on", "relay": 4 }, { "command": "off", "relay": 2 } ],
     [ { "command": "on", "relay": 5 }, { "command": "off", "relay": 3 } ],
     [ { "command": "on", "relay": 6 }, { "command": "off", "relay": 4 } ],
-    [ { "command": "on", "relay": 7 }, { "command": "off", "relay": 5 } ]
+    [ { "command": "on", "relay": 7 }, { "command": "off", "relay": 5 } ],
+    [ { "command": "on", "relay": 8 }, { "command": "off", "relay": 6 } ]
   ]
 }
 ```

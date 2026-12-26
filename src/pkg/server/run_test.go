@@ -168,3 +168,27 @@ func TestRun_BodyThenNamedProgram(t *testing.T) {
 func TestRun_NothingToRun(t *testing.T) {
 	assertError(t, run(newTestServer(t), "", ""), http.StatusBadRequest, "No programs to run")
 }
+
+func TestRun_InvalidRelayNeverReachesDevice(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	// Hang up on any connection, so that making one can't block the run.
+	connected := make(chan bool, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			_ = conn.Close()
+		}
+		connected <- err == nil
+	}()
+
+	program := fmt.Sprintf(`{"address": %q, "commands": [[{"command": "on", "relay": 1}], [{"command": "on", "relay": 0}]]}`, listener.Addr())
+	assertError(t, run(newTestServer(t), "", program), http.StatusBadRequest, "relay 0 is out of range")
+
+	_ = listener.Close()
+	if <-connected {
+		t.Error("the server connected to the device")
+	}
+}
