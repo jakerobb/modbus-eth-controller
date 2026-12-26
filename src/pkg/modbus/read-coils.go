@@ -43,11 +43,21 @@ func (w *ReadCoils) ValidateResponse(msg *Message, response *Response) error {
 	if response.MessageHeader.TransactionID != msg.Header.TransactionID {
 		validationErrors = append(validationErrors, fmt.Errorf("response transaction ID %x does not match request transaction ID %x", response.MessageHeader.TransactionID, msg.Header.TransactionID))
 	}
-	if err := validateFunctionCode(responseData[1], ReadCoilsFunction); err != nil {
+	// The data is the function code, the number of bytes of coil states, then the
+	// coil states themselves, eight to a byte.
+	if len(responseData) < 2 {
+		validationErrors = append(validationErrors, fmt.Errorf("response data length is %d, expected at least 2", len(responseData)))
+		return errors.Join(validationErrors...)
+	}
+	if err := validateFunctionCode(responseData[0], ReadCoilsFunction); err != nil {
 		validationErrors = append(validationErrors, err)
 	}
-	if len(responseData) != 3 {
-		validationErrors = append(validationErrors, fmt.Errorf("response data length is %d, expected 4", len(responseData)))
+	byteCount := int(responseData[1])
+	if expected := (int(w.Quantity) + 7) / 8; byteCount != expected {
+		validationErrors = append(validationErrors, fmt.Errorf("response byte count is %d, expected %d for %d coils", byteCount, expected, w.Quantity))
+	}
+	if len(responseData) != 2+byteCount {
+		validationErrors = append(validationErrors, fmt.Errorf("response data length is %d, expected %d for a byte count of %d", len(responseData), 2+byteCount, byteCount))
 	}
 
 	if len(validationErrors) == 0 {
