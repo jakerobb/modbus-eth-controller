@@ -53,3 +53,20 @@ jobs:
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
+
+  # Holds back Renovate's PRs (some of which merge themselves) if they add an npm
+  # or Go dependency version under 3 days old. Security fixes don't wait. Skipped
+  # for every other PR, which counts as passing.
+  release-age:
+    if: startsWith(github.head_ref, 'renovate/') && !endsWith(github.head_ref, '-vulnerability')
+    runs-on: ubuntu-latest
+
+    steps:
+      # The PR merged into main, and its first parent: main itself.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Check the age of new dependency versions
+        run: node .github/scripts/check-release-age.mjs HEAD^1
