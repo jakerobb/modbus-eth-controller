@@ -55,8 +55,8 @@ jobs:
           dockerfile: Dockerfile
 
   # Holds back Renovate's PRs (some of which merge themselves) if they add an npm
-  # or Go dependency version under 3 days old. Security fixes don't wait. Skipped
-  # for every other PR, which counts as passing.
+  # or Go dependency version under 3 days old, or move one to an older version.
+  # Skipped for security fixes and every other PR, which counts as passing.
   release-age:
     if: startsWith(github.head_ref, 'renovate/') && !endsWith(github.head_ref, '-vulnerability')
     runs-on: ubuntu-latest
@@ -68,5 +68,5 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Check the age of new dependency versions
+      - name: Check for dependency versions that are too new or go down
         run: node .github/scripts/check-release-age.mjs HEAD^1
